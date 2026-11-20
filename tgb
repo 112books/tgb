@@ -33,6 +33,28 @@ API_BASE = os.environ.get("TGB_API_BASE", "https://api.telegram.org").rstrip("/"
 CONFIG_DIR = Path(os.environ.get("TGB_CONFIG_DIR", Path.home() / ".config" / "tgb"))
 STATE_DIR = Path(os.environ.get("TGB_STATE_DIR", Path.home() / ".local" / "share" / "tgb"))
 CONFIG_FILE = CONFIG_DIR / "config.json"
+
+
+def _writable(d):
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        probe = d / ".write-test"
+        probe.write_text("ok")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+# Si el directori d'estat no és escribible (p. ex. un agent dins un sandbox
+# d'escriptura limitada), es fa servir un directori temporal equivalent.
+if not _writable(STATE_DIR):
+    import tempfile
+    _alt = Path(tempfile.gettempdir()) / ("tgb-state-" + (os.environ.get("USER") or "user"))
+    print("tgb: avís: %s no és escribible; estat a %s" % (STATE_DIR, _alt), file=sys.stderr)
+    STATE_DIR = _alt
+    _writable(STATE_DIR)
+
 STATE_FILE = STATE_DIR / "state.json"
 INBOX_FILE = STATE_DIR / "inbox.jsonl"
 LOCK_FILE = STATE_DIR / "poll.lock"
@@ -679,6 +701,8 @@ def main(argv=None):
         return args.func(args)
     except RuntimeError as e:
         die(str(e))
+    except OSError as e:
+        die("no puc escriure a %s (%s). Prova TGB_STATE_DIR=/ruta/escribible" % (STATE_DIR, e.strerror or e))
     except KeyboardInterrupt:
         return 130
 
