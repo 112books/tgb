@@ -413,6 +413,16 @@ def cmd_ask(args):
     if options:
         text += "\n\n" + " ".join("«%s»" % esc(o) for o in options)
     st = load_state()
+    # Buidem el que hi hagi pendent abans de preguntar: si no, un missatge vell
+    # (un /start, una ordre d'abans) es prendria com a resposta.
+    lock = PollLock()
+    if lock.acquire():
+        try:
+            fetch_and_store(cfg, st, timeout=0)
+        except RuntimeError:
+            pass
+        finally:
+            lock.release()
     baseline = max(st.get("checked_id", 0), last_update_id())
     msg = send_message(cfg, text, buttons=options, silent=False)
     qid = msg.get("message_id") if msg else None
