@@ -1,109 +1,69 @@
-# tgb 2.0 — pont Telegram per a agents
+# tgb — pont Telegram per a agents
 
-Un sol fitxer de Python (només biblioteca estàndard), sense dependències ni serveis de tercers.
-Serveix per a **qualsevol projecte** i **qualsevol agent** que pugui executar ordres de shell:
-Claude Code, DSH, Codex, un script, un cron.
+Treballa amb la IA i controla-la des del mòbil. Quan l'agent acaba, quan s'encalla o quan
+tens un dubte, reps un missatge; tu respons o dones ordres, i l'agent continua.
 
-Dues coses:
+Un sol fitxer de Python, **sense dependències ni serveis de tercers**: les crides van directes
+a l'API de Telegram des de la teva màquina.
 
-1. **L'agent t'avisa** quan acaba, quan s'encalla o quan té un dubte.
-2. **Tu dones ordres des del mòbil** mentre l'agent treballa, amb **diversos projectes alhora**.
-
----
+```
+ Telegram  ←→  dimoni (polling)  ←→  inbox per projecte  ←→  agent (tgb check / tgb ask)
+```
 
 ## Instal·lació
 
 ```bash
-./install.sh          # CLI a ~/tools/tgb + enllaç ~/.local/bin/tgb + skill
-tgb setup             # token de @BotFather + detecció automàtica del xat
-tgb daemon install    # rep missatges sempre (launchd a macOS, systemd a Linux)
+./install.sh                 # CLI a ~/tools/tgb, enllaç a ~/.local/bin, skill global, dimoni
+tgb setup                    # token de @BotFather + detecció automàtica del xat
 tgb doctor
 ```
 
----
+Cada projecte on vulguis fer-lo servir:
+
+```bash
+cd ~/projectes/el-meu-projecte
+tgb init                     # crea .tgb/ i el posa al .gitignore
+```
 
 ## Ordres
 
 | Ordre | Què fa |
 |---|---|
-| `tgb init` | marca el projecte actual (`.tgb/` + línia al `.gitignore`) |
 | `tgb send "text"` | avís |
-| `tgb ask "pregunta?" -o "sí|no"` | botons + espera; imprimeix la resposta |
-| `tgb check` | ordres noves **d'aquest projecte**. Exit 3 si no n'hi ha |
+| `tgb send - ` | el text ve d'stdin (salts de línia segurs) |
+| `tgb ask "pregunta?" -o "sí|no"` | botons + espera la resposta; la imprimeix |
+| `tgb check` | ordres noves d'aquest projecte. **Exit 3** si no n'hi ha |
 | `tgb status "…"` / `tgb done "…"` | estat que acompanya els avisos / tancament |
-| `tgb send --file x.pdf "aquí"` | envia un fitxer |
-| `tgb daemon start\|stop\|status\|install\|uninstall` | recepció en segon pla |
-| `tgb hooks install\|remove` | hooks de Claude Code |
+| `tgb init` | marca el projecte actual |
+| `tgb daemon install` | recepció permanent (launchd / systemd) |
+| `tgb hooks install` | integració amb Claude Code |
+| `tgb doctor` | diagnòstic |
 
 Codis de sortida: `0` fet · `1` error · `2` sense resposta · `3` cap ordre nova.
 
----
-
 ## Enrutament amb molts projectes
 
-Cada projecte té **el seu cursor**, així que les ordres no es barregen:
-
-| Tu escrius | Va a |
+| Tu escrius | Arriba a |
 |---|---|
-| Resposta a un avís (o botó) | el projecte que va enviar aquell avís |
+| Resposta a un avís (o un botó) | el projecte que va enviar aquell avís |
 | `#sbb revisa els preus` | el projecte `sbb` |
-| Qualsevol altra cosa | **general** — el veuen tots els projectes una vegada |
+| Qualsevol altra cosa | **general** (cada projecte la veu una vegada) |
 
-Cal que cada repo tingui `tgb init` fet: fixa el nom del projecte i evita que
-`.tgb/` acabi al repositori (important en repos públics).
+Cada projecte té el seu cursor: no es barregen.
 
----
+## Documentació
 
-## Els tres fluxos
+- [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) — com funciona per dins
+- [`docs/SEGURETAT.md`](docs/SEGURETAT.md) — model de seguretat i auditories
+- [`docs/PROJECTES.md`](docs/PROJECTES.md) — com s'integra a cada repo
+- [`docs/FEINA.md`](docs/FEINA.md) — portar-ho a una altra màquina
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — què falta
 
-**1. Deixar-lo treballant**
-
-```bash
-tgb status "desplegant la web"
-tgb done "desplegat i verificat"
-```
-
-**2. Preguntar i esperar resposta**
+## Proves
 
 ```bash
-tgb ask "El desplegament toca producció. Tiro?" -o "sí|espera"
+./test/run-tests.sh
 ```
 
-**3. Donar ordres mentrestant**
-
-```bash
-tgb check || true
-```
-
-Amb Claude Code, `tgb hooks install` fa que les ordres **entrin dins la sessió** (hook
-`PostToolUse`), sense que l'agent hagi de preguntar. Respecta els hooks existents i fa còpia
-de seguretat de `settings.json`.
-
----
-
-## Diverses màquines
-
-Cada màquina pot tenir el seu bot (credencial pròpia) o compartir-ne un. El xat és el mateix:
-els avisos dels dos bots arriben al mateix lloc, i cada màquina només veu el que li envíen.
-
-Si vols separar perfils en una mateixa màquina:
-
-```bash
-TGB_CONFIG_DIR=~/.config/tgb-feina TGB_STATE_DIR=~/.local/share/tgb-feina tgb setup
-```
-
----
-
-## Seguretat
-
-- Només s'accepten missatges del xat configurat i de `allow_ids`.
-- Token a `~/.config/tgb/config.json` (600). Si es filtra: @BotFather → `/revoke`.
-- Cap servei intermedi: les crides van directes a `api.telegram.org`.
-- `.tgb/` va al `.gitignore` automàticament.
-
----
-
-## Repositoris
-
-- `112books/tgb` — aquest codi (públic).
-- `112books/tgb-estat` — estat i tasques privades per projecte (privat, opcional).
+19 comprovacions contra un mock de la Bot API: enrutament, cursors, `ask`, hooks, permisos
+de fitxers i que el token no surti mai per pantalla. No toca la xarxa ni el bot real.

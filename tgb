@@ -51,6 +51,8 @@ def _writable(d):
         return False
 
 
+SHARED_DIR = STATE_DIR
+
 if not _writable(STATE_DIR):
     _orig = STATE_DIR
     _alt = Path(tempfile.gettempdir()) / ("tgb-state-" + (os.environ.get("USER") or "user"))
@@ -88,29 +90,28 @@ def slug(name):
     return s.strip("-") or "general"
 
 
+def project_slug_at(path):
+    """Slug del projecte per a una ruta concreta (mira .tgb/config.json cap amunt)."""
+    here = Path(path).resolve()
+    for parent in [here] + list(here.parents):
+        cfgp = parent / ".tgb" / "config.json"
+        if cfgp.exists():
+            try:
+                return slug(json.loads(cfgp.read_text()).get("project") or parent.name)
+            except Exception:
+                return slug(parent.name)
+        if (parent / ".git").exists():
+            break
+    return slug(here.name)
+
+
 def project_slug(explicit=None):
     if explicit:
         return slug(explicit)
     env = os.environ.get("TGB_PROJECT")
     if env:
         return slug(env)
-    here = Path.cwd()
-    marker = here / ".tgb" / "config.json"
-    if marker.exists():
-        try:
-            return slug(json.loads(marker.read_text()).get("project") or here.name)
-        except Exception:
-            pass
-    for parent in [here] + list(here.parents):
-        if (parent / ".tgb" / "config.json").exists():
-            try:
-                return slug(json.loads((parent / ".tgb" / "config.json").read_text()).get("project") or parent.name)
-            except Exception:
-                pass
-            break
-        if (parent / ".git").exists():
-            break
-    return slug(here.name)
+    return project_slug_at(Path.cwd())
 
 
 def load_config():
@@ -134,8 +135,13 @@ def _json_read(path, default):
 
 def _json_write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False))
+    os.chmod(tmp, 0o600)
     tmp.replace(path)
 
 
@@ -292,8 +298,17 @@ def allowed_chats(cfg):
 
 
 def append_inbox(entry):
+    INBOX_FILE.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(INBOX_FILE.parent, 0o700)
+    except OSError:
+        pass
     with INBOX_FILE.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    try:
+        os.chmod(INBOX_FILE, 0o600)
+    except OSError:
+        pass
 
 
 def read_inbox():
@@ -389,24 +404,46 @@ def take_new(project, advance=True):
     return msgs
 
 
-def daemon_running():
-    if not PID_FILE.exists():
-        return False
+def _alive(pid):
     try:
-        os.kill(int(PID_FILE.read_text().strip()), 0)
+        os.kill(int(pid), 0)
         return True
+    except PermissionError:
+        return True          # hi és, però no el podem senyalar (sandbox)
     except Exception:
         return False
 
 
+def daemon_running(directory=None):
+    """Hi ha un dimoni viu? Mira el directori propi i el compartit."""
+    candidates = [PID_FILE]
+    if directory is not None:
+        candidates.insert(0, Path(directory) / "daemon.pid")
+    elif SHARED_DIR != STATE_DIR:
+        candidates.append(SHARED_DIR / "daemon.pid")
+    for f in candidates:
+        try:
+            if f.exists() and _alive(f.read_text().strip()):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def poll_once(cfg, seconds=0):
-    """Fa una passada de getUpdates si ningú altre té el pany."""
+    """Fa getUpdates si ningú altre ho està fent (pany o dimoni)."""
+    if daemon_running():
+        return 0                      # el dimoni recull; nosaltres només llegim
     lock = PollLock()
     if not lock.acquire():
         return 0
     try:
         box = load_offset()
         return fetch_and_store(cfg, box, timeout=seconds)
+    except RuntimeError as e:
+        if "Conflict" in str(e):      # altre procés fent getUpdates
+            return 0
+        raise
     finally:
         lock.release()
 
@@ -417,9 +454,13 @@ def cmd_setup(args):
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     print("Configuració del bot de Telegram\n")
     token = args.token or ""
+    if token:
+        print("tgb: avís: passar el token per argument el deixa visible a l'historial "
+              "del shell i a ps. Millor executar tgb setup sense arguments.", file=sys.stderr)
     if not token:
+        import getpass
         print("1) Telegram → @BotFather → /newbot → copia el token.\n")
-        token = input("Token: ").strip()
+        token = getpass.getpass("Token (no es mostra): ").strip()
     if ":" not in token:
         die("el token no sembla vàlid (ha de portar ':')")
     cfg = {"token": token, "chat_id": args.chat or 0, "allow_ids": []}
@@ -703,7 +744,8 @@ def cmd_hook_event(args):
         return EXIT_OK
     event = payload.get("hook_event_name") or args.event or "?"
     cwd = payload.get("cwd") or os.getcwd()
-    project = slug(Path(cwd).name)
+    project = (slug(os.environ["TGB_PROJECT"]) if os.environ.get("TGB_PROJECT")
+               else project_slug_at(cwd))
     texts = {"Stop": "Ha acabat la feina.",
              "SubagentStop": "Un subagent ha acabat.",
              "Notification": payload.get("message") or "Necessita la teva atenció.",
@@ -726,7 +768,8 @@ def cmd_hook_inject(args):
     except Exception:
         return EXIT_OK
     cwd = payload.get("cwd") or os.getcwd()
-    project = slug(Path(cwd).name)
+    project = (slug(os.environ["TGB_PROJECT"]) if os.environ.get("TGB_PROJECT")
+               else project_slug_at(cwd))
     try:
         cfg = load_config()
         poll_once(cfg, 0)
@@ -785,7 +828,8 @@ def cmd_config(args):
     cfg = load_config()
     masked = dict(cfg)
     tok = masked.get("token", "")
-    masked["token"] = tok[:10] + "…" + tok[-4:] if len(tok) > 16 else "***"
+    masked["token"] = "<ocult>"
+    masked["bot_id"] = tok.split(":", 1)[0] if ":" in tok else "?"
     print(json.dumps(masked, indent=2, ensure_ascii=False))
     return EXIT_OK
 

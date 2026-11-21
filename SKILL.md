@@ -26,6 +26,7 @@ tgb send "text"                       # avís ràpid
 tgb ask "pregunta?" -o "sí|no"        # botons + espera. Imprimeix la resposta. Exit 2 = timeout
 tgb check                             # ordres noves per a aquest projecte. Exit 3 = cap
 tgb done "fet"                        # acabament + neteja d'estat
+printf 'a\nb' | tgb send -             # text amb salts de línia (mai escapar \\n a l'argument)
 tgb doctor                            # si alguna cosa no respon
 ```
 
