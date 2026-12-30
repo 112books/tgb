@@ -67,3 +67,7 @@ Cada projecte té el seu cursor: no es barregen.
 
 19 comprovacions contra un mock de la Bot API: enrutament, cursors, `ask`, hooks, permisos
 de fitxers i que el token no surti mai per pantalla. No toca la xarxa ni el bot real.
+
+## Llicència
+
+MIT. Vegeu [LICENSE](LICENSE).

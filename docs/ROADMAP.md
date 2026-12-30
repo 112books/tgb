@@ -18,6 +18,6 @@
 - [ ] Rotació de `inbox.jsonl` (avui creix sense límit).
 - [ ] Gestió de `429 Too Many Requests` amb espera exponencial.
 - [ ] Proves automàtiques a GitHub Actions (`./test/run-tests.sh` ja és autònom).
-- [ ] Llicència explícita (ara no n'hi ha cap fitxer).
+- [x] Llicència explícita: MIT (30/12/2026).
 - [ ] Adaptació a Windows (`msvcrt.locking` en lloc de `fcntl`).
 - [ ] `tgb send --voice` i suport de notes de veu entrants (transcripció).
